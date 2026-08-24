@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SwiftUI · wasm playground</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><text y='26' font-size='26'>🕊</text></svg>">
+<link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand">
+    <span class="mark"></span>
+    <span class="title">SwiftUI <span class="sep">/</span> wasm</span>
+    <div class="tpl-picker">
+      <button id="tpl-button" class="control tpl-button" aria-haspopup="true" aria-expanded="false">
+        <span class="tpl-caret">&#9662;</span>
+        <span id="tpl-label" class="tpl-label">…</span>
+      </button>
+      <div id="tpl-panel" class="tpl-panel" role="menu" hidden></div>
+    </div>
+  </div>
+  <div class="actions">
+    <select id="device" class="control" aria-label="Device"></select>
+    <button id="build-now" class="control primary" title="Cmd/Ctrl+S">Build</button>
+    <button id="reload-module" class="control" hidden>Reload module</button>
+  </div>
+</header>
+
+<main class="split">
+  <section class="pane editor-pane">
+    <div id="editor" class="editor"></div>
+  </section>
+
+  <section class="pane preview-pane">
+    <div id="stage" class="stage">
+      <div class="phone-slot" id="phone-slot">
+      <div class="phone" id="phone">
+        <div class="bezel">
+          <div id="screen" class="screen has-notch has-home-indicator">
+            <canvas id="preview"></canvas>
+            <div id="overlays" class="overlays"></div>
+            <div class="notch"></div>
+            <div class="home-indicator"></div>
+          </div>
+        </div>
+        <div class="btn btn-power"></div>
+        <div class="btn btn-vol-up"></div>
+        <div class="btn btn-vol-dn"></div>
+        <div class="btn btn-action"></div>
+      </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="strip">
+  <div class="statusline">
+    <span id="status-dot" class="dot" data-kind="idle"></span>
+    <span id="status-text" class="status-text">starting…</span>
+    <span id="status-meta" class="status-meta"></span>
+    <span class="spacer"></span>
+    <nav class="tabs">
+      <button id="tab-problems" class="tab active">Problems</button>
+      <button id="tab-log" class="tab">Build log</button>
+    </nav>
+  </div>
+  <div class="panel">
+    <div id="problems" class="problems"></div>
+    <pre id="log" class="log" hidden></pre>
+  </div>
+</footer>
+
+<script type="module" src="/main.js"></script>
+</body>
+</html>

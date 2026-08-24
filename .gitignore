@@ -1,0 +1,8 @@
+.build/
+node_modules/
+*.wasm
+DerivedData/
+xcuserdata/
+Sources/SwiftUI/Components/Generated/
+
+web/dist/

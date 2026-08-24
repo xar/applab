@@ -1,0 +1,80 @@
+# Single source of truth for coverage. Feeds four consumers:
+#   1. the wasm build (what compiles at all)
+#   2. the in-product known-gaps list
+#   3. the coverage badge / roadmap
+#   4. the AI codegen constraint set, if there is one
+#
+# Tiers:
+#   T0 Unknown     not listed here -> wasm compile error. Correct and useful.
+#   T1 Declared    listed, no implementation -> renders a loud placeholder.
+#   T2 Approximate implemented, no Simulator baseline -> listed in known gaps.
+#   T3 Verified    pixel-diffed against a real iOS Simulator capture in CI.
+#
+# `shape` records which of the three component shapes it uses. A rising
+# proportion of shape 3 is the health metric that says the kernel is done.
+
+components:
+  - { name: Text,           tier: T2, shape: 2, file: Components/Text.swift }
+  - { name: Image,          tier: T2, shape: 2, file: Components/Image.swift, note: "systemName only; SF Symbols substituted in the host" }
+  - { name: Color,          tier: T2, shape: 2, file: Components/Shapes.swift }
+  - { name: Rectangle,      tier: T2, shape: 2, file: Components/Shapes.swift }
+  - { name: RoundedRectangle, tier: T2, shape: 2, file: Components/Shapes.swift }
+  - { name: Capsule,        tier: T2, shape: 2, file: Components/Shapes.swift }
+  - { name: Circle,         tier: T2, shape: 2, file: Components/Shapes.swift }
+  - { name: Ellipse,        tier: T2, shape: 2, file: Components/Shapes.swift }
+  - { name: VStack,         tier: T2, shape: 1, file: Components/Stacks.swift }
+  - { name: HStack,         tier: T2, shape: 1, file: Components/Stacks.swift }
+  - { name: ZStack,         tier: T2, shape: 1, file: Components/Stacks.swift }
+  - { name: Spacer,         tier: T2, shape: 2, file: Components/Spacer.swift }
+  - { name: Divider,        tier: T2, shape: 2, file: Components/Spacer.swift }
+  - { name: ForEach,        tier: T2, shape: 3, file: Components/ForEach.swift, note: "order-keyed identity, not structural (M4)" }
+  - { name: Group,          tier: T2, shape: 3, file: Kernel/View.swift, note: "structural; the escape hatch for ViewBuilder's 10-child limit" }
+  - { name: AnyView,        tier: T2, shape: 3, file: Kernel/View.swift }
+  - { name: Button,         tier: T2, shape: 3, file: Components/Controls.swift }
+  - { name: Toggle,         tier: T2, shape: 3, file: Components/Controls.swift }
+  - { name: Label,          tier: T2, shape: 3, file: Components/Controls.swift }
+  - { name: Stepper,        tier: T2, shape: 3, file: Components/Controls.swift }
+  - { name: Slider,         tier: T2, shape: 2, file: Components/Controls.swift, note: "needs its own width; shape 3 once GeometryReader lands" }
+  - { name: ProgressView,   tier: T2, shape: 2, file: Components/Controls.swift, note: "indeterminate style renders static" }
+  - { name: TextField,      tier: T2, shape: 2, file: Components/Controls.swift, note: "native DOM overlay" }
+  - { name: ScrollView,     tier: T2, shape: 2, file: Components/ScrollView.swift, note: "clamp only; no rubber-banding or deceleration" }
+  - { name: LazyVStack,     tier: T2, shape: 3, file: Components/ScrollView.swift, note: "lays out eagerly; no viewport culling" }
+
+modifiers:
+  - { name: font,           tier: T2 }
+  - { name: fontWeight,     tier: T2 }
+  - { name: bold,           tier: T2 }
+  - { name: foregroundStyle, tier: T2 }
+  - { name: foregroundColor, tier: T2 }
+  - { name: tint,           tier: T2 }
+  - { name: disabled,       tier: T2 }
+  - { name: lineLimit,      tier: T2 }
+  - { name: multilineTextAlignment, tier: T2 }
+  - { name: padding,        tier: T2 }
+  - { name: frame,          tier: T2 }
+  - { name: fixedSize,      tier: T2 }
+  - { name: layoutPriority, tier: T2 }
+  - { name: offset,         tier: T2 }
+  - { name: background,     tier: T2 }
+  - { name: overlay,        tier: T2 }
+  - { name: opacity,        tier: T2 }
+  - { name: clipShape,      tier: T2 }
+  - { name: cornerRadius,   tier: T2 }
+  - { name: onTapGesture,   tier: T2 }
+  - { name: gesture,        tier: T2, note: "DragGesture only" }
+  - { name: animation,      tier: T2 }
+  - { name: ignoresSafeArea, tier: T2, note: "expands a subtree back out to the full viewport" }
+
+# Wanted next, in rough order of how often their absence hurts:
+#   .buttonStyle(.bordered/.borderedProminent) -- every button is hand-rolled
+#     from .padding + .background + .cornerRadius without it
+#   Slider(value:in:label:), ProgressView(_:value:), Stepper over a Double
+#   Color(white:opacity:) and the systemGray1-6 named greys
+#   more SF Symbol substitutes (bell.slash has no pair for bell today)
+#
+# Deliberately absent, so they fail at compile time rather than lying:
+# NavigationStack, TabView, List, Menu, .sheet, .alert, .popover, GeometryReader,
+# .buttonStyle, .toggleStyle, .border, .strokeBorder, .transition,
+# Path / custom Shape, LinearGradient, .shadow, .blur, .rotationEffect,
+# .scaleEffect, AsyncImage, Picker, DatePicker, TextEditor, .task, .onAppear,
+# @StateObject, @ObservedObject, @Observable, .refreshable, .searchable.
