@@ -2,7 +2,7 @@
   "name": "swift-ui-wasm",
   "version": "1.0.0",
   "description": "SwiftUI in the browser via WebAssembly — playground UI + dev server",
-  "license": "ISC",
+  "license": "MIT",
   "author": "",
   "type": "commonjs",
   "main": "index.js",
