@@ -6,3 +6,7 @@ xcuserdata/
 Sources/SwiftUI/Components/Generated/
 
 web/dist/
+
+deploy/public/wasm/
+deploy/public/dist/
+.wrangler/

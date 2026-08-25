@@ -98,7 +98,14 @@ export class WasmApp {
     }
   }
 
-  static async instantiate(bytes: BufferSource, onTrap: TrapHandler): Promise<WasmApp> {
+  /**
+   * `source` may be raw bytes or an already-compiled `WebAssembly.Module`.
+   * Static mode caches the compiled module per template, so switching back to
+   * one skips both the 3.6MB download and the compile, while still getting a
+   * FRESH instance -- a cached instance would restore whatever @State the user
+   * left behind, which is not what picking a template from the list means.
+   */
+  static async instantiate(source: BufferSource | WebAssembly.Module, onTrap: TrapHandler): Promise<WasmApp> {
     // stdin is an empty file; stdout/stderr go to the browser console. Swift
     // `print` is the primary debugging channel for the kernel, so this matters.
     const wasi = new WASI(
@@ -132,7 +139,7 @@ export class WasmApp {
       },
     };
 
-    const module = await WebAssembly.compile(bytes);
+    const module = source instanceof WebAssembly.Module ? source : await WebAssembly.compile(source);
 
     // Report unsatisfied imports by name rather than letting the raw
     // LinkError bubble up -- the raw message is close to useless.

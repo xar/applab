@@ -1,7 +1,8 @@
-// Quick-start template picker.
+// Quick-start template picker, and the backend probe that decides where
+// templates and wasm come from.
 //
 // Templates are curated example apps in Templates/*.swift, each carrying its
-// own metadata header. The server rescans the directory per request, so a
+// own metadata header. The dev server rescans the directory per request, so a
 // newly added file appears the next time the popover is opened -- this module
 // therefore refetches on open rather than caching a list from boot.
 //
@@ -11,12 +12,87 @@
 
 export interface Template {
   id: string;
-  file: string;
+  /** repo-relative path; the static bundle's index has no file on disk. */
+  file?: string;
   name: string;
   blurb: string;
   teaches: string[];
   order: number;
   source: string;
+  /** static bundle only: URL of the precompiled module for this template. */
+  wasm?: string;
+  /** static bundle only: size of that module in bytes. */
+  bytes?: number;
+}
+
+// ---------------------------------------------------------------------------
+// Backend detection
+//
+// One bundle, two backends, decided at RUNTIME -- never a build-time flag,
+// because web/dist/main.js is copied verbatim into the static bundle.
+//
+//   live   : the dev server is answering /api/templates. Full loop: editing,
+//            /api/build, diagnostics.
+//   static : a plain file host serving the precompiled bundle. Templates come
+//            from /templates.json and each one's wasm is already built.
+//
+// The probe is a single GET that both backends answer differently: the dev
+// server returns `{ ok, templates }`, a static host returns 404 (or, on hosts
+// with SPA fallback, index.html -- which is why the content type is checked
+// too, and why a JSON body must actually carry an `ok` boolean).
+// ---------------------------------------------------------------------------
+
+export type BackendMode = 'live' | 'static';
+
+let mode: BackendMode | null = null;
+/** The list fetched by the probe, handed to the first fetchTemplates() call. */
+let probed: Template[] | null = null;
+
+/** The detected backend. Throws before detectBackend() has resolved. */
+export function backendMode(): BackendMode {
+  if (!mode) throw new Error('backendMode() called before detectBackend()');
+  return mode;
+}
+
+export async function detectBackend(): Promise<BackendMode> {
+  if (mode) return mode;
+  try {
+    const r = await fetch('/api/templates', { cache: 'no-store' });
+    if (r.ok && (r.headers.get('content-type') ?? '').includes('json')) {
+      const j = (await r.json()) as { ok?: unknown; templates?: Template[] };
+      if (typeof j?.ok === 'boolean') {
+        mode = 'live';
+        // A dev server whose scan FAILED is still a dev server. Leave `probed`
+        // null so the next fetchTemplates() re-asks and surfaces the error.
+        if (j.ok) probed = j.templates ?? [];
+        return mode;
+      }
+    }
+  } catch {
+    // Network error / no server: fall through to the static bundle.
+  }
+  mode = 'static';
+  try {
+    probed = await fetchStaticIndex();
+  } catch {
+    // Leave `probed` null; fetchTemplates() will retry and report properly.
+  }
+  return mode;
+}
+
+async function fetchStaticIndex(): Promise<Template[]> {
+  const r = await fetch('/templates.json', { cache: 'no-store' });
+  if (!r.ok) throw new Error(`templates.json: ${r.status} ${r.statusText}`);
+  const list = (await r.json()) as Template[];
+  if (!Array.isArray(list)) throw new Error('templates.json is not an array');
+  // The dev server hands back an already-sorted list; sort here so both
+  // backends present templates in the same order.
+  return list.slice().sort((a, b) => (a.order ?? 0) - (b.order ?? 0) || a.name.localeCompare(b.name));
+}
+
+/** The URL of a template's precompiled module. Static mode only. */
+export function staticWasmUrl(t: Template): string {
+  return t.wasm ?? `/wasm/${encodeURIComponent(t.id)}.wasm`;
 }
 
 /** What survives a page reload. */
@@ -56,6 +132,12 @@ export function saveSession(s: Session): void {
 }
 
 export async function fetchTemplates(): Promise<Template[]> {
+  if (probed) {
+    const first = probed;
+    probed = null;          // one-shot: the picker rescans on every open
+    return first;
+  }
+  if (mode === 'static') return fetchStaticIndex();
   const r = await fetch('/api/templates', { cache: 'no-store' });
   const j = (await r.json()) as { ok: boolean; templates?: Template[]; error?: string };
   if (!j.ok) throw new Error(j.error ?? 'template scan failed');
@@ -128,7 +210,7 @@ export class TemplatePicker {
     this.o.label.textContent = dirty ? `${name} — edited` : name;
     this.o.button.classList.toggle('edited', dirty);
     this.o.button.title = this.current
-      ? `Template: ${this.current.file}${dirty ? ' (edited)' : ''}`
+      ? `Template: ${this.current.file ?? this.current.name}${dirty ? ' (edited)' : ''}`
       : 'No template loaded';
     if (this.open && this.mode === 'list') this.renderList();
   }
@@ -138,7 +220,7 @@ export class TemplatePicker {
     this.open = true;
     this.o.panel.hidden = false;
     this.o.button.setAttribute('aria-expanded', 'true');
-    this.o.panel.innerHTML = '<div class="tpl-empty">Scanning Templates/…</div>';
+    this.o.panel.innerHTML = `<div class="tpl-empty">${mode === 'static' ? 'Loading templates…' : 'Scanning Templates/…'}</div>`;
     try {
       // Rescan on open: another process may have added a template since boot.
       this.templates = await fetchTemplates();
@@ -206,8 +288,9 @@ export class TemplatePicker {
     const head = document.createElement('div');
     head.className = 'tpl-head';
     head.textContent = this.templates.length
-      ? `${this.templates.length} quick-start template${this.templates.length === 1 ? '' : 's'}`
-      : 'No templates found in Templates/';
+      ? `${this.templates.length} quick-start template${this.templates.length === 1 ? '' : 's'}` +
+        (mode === 'static' ? ' · precompiled' : '')
+      : mode === 'static' ? 'templates.json listed nothing' : 'No templates found in Templates/';
     panel.appendChild(head);
 
     for (const t of this.templates) {

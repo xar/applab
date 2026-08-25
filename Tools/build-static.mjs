@@ -11,7 +11,7 @@ import { tmpdir } from 'node:os';
 import { listTemplates } from './list-templates.mjs';
 
 const REPO = resolve(import.meta.dirname, '..');
-const OUT = resolve(process.argv[2] ?? join(REPO, 'deploy', 'public'));
+const OUT = resolve(process.argv.find((a) => !a.startsWith('--') && a !== process.argv[0] && a !== process.argv[1]) ?? join(REPO, 'deploy', 'public'));
 const TOOLCHAIN = process.env.TOOLCHAINS ?? 'org.swift.631202604131a';
 const SDK = 'swift-6.3.1-RELEASE_wasm';
 const WASM_OPT = join(REPO, 'node_modules', '.bin', 'wasm-opt');
@@ -64,7 +64,16 @@ mkdirSync(join(OUT, 'wasm'), { recursive: true });
 const templates = listTemplates(join(REPO, 'Templates'));
 const index = [];
 
+// --assets-only reuses the wasm already on disk. Recompiling is ~4 minutes;
+// iterating on the front end should not pay that.
+const assetsOnly = process.argv.includes('--assets-only');
+
 for (const t of templates) {
+  if (assetsOnly) {
+    const dest = join(OUT, 'wasm', `${t.id}.wasm`);
+    index.push({ id: t.id, name: t.name, blurb: t.blurb, teaches: t.teaches, order: t.order, source: t.source, wasm: `/wasm/${t.id}.wasm`, bytes: statSync(dest).size });
+    continue;
+  }
   process.stdout.write(`  ${t.id.padEnd(16)}`);
   const started = Date.now();
   try {
@@ -81,7 +90,22 @@ writeFileSync(join(OUT, 'templates.json'), JSON.stringify(index, null, 1));
 
 for (const f of ['index.html', 'styles.css']) copyFileSync(join(REPO, 'web', f), join(OUT, f));
 mkdirSync(join(OUT, 'dist'), { recursive: true });
-copyFileSync(join(REPO, 'web', 'dist', 'main.js'), join(OUT, 'dist', 'main.js'));
+// The sourcemap is useful in dev but is 1.6MB and not shipped, so strip the
+// reference rather than serving a guaranteed 404 to anyone with devtools open.
+const bundle = readFileSync(join(REPO, 'web', 'dist', 'main.js'), 'utf8')
+  .replace(/\n?\/\/# sourceMappingURL=\S*\s*$/, '\n');
+writeFileSync(join(OUT, 'dist', 'main.js'), bundle);
+
+// Precompiled wasm is content-addressed by template id and only changes on a
+// redeploy, so it can be cached hard. The live dev server sends no-store for
+// its own /api/wasm; these are a different thing.
+writeFileSync(join(OUT, '_headers'), `/wasm/*
+  Cache-Control: public, max-age=31536000, immutable
+  Content-Type: application/wasm
+
+/dist/*
+  Cache-Control: public, max-age=3600
+`);
 
 const total = index.reduce((a, t) => a + t.bytes, 0);
 console.log(`\n${index.length} templates, ${(total / 1e6).toFixed(1)}MB of wasm -> ${OUT}`);

@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SwiftUI · wasm playground</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><text y='26' font-size='26'>🕊</text></svg>">
+<link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand">
+    <span class="mark"></span>
+    <span class="title">SwiftUI <span class="sep">/</span> wasm</span>
+    <div class="tpl-picker">
+      <button id="tpl-button" class="control tpl-button" aria-haspopup="true" aria-expanded="false">
+        <span class="tpl-caret">&#9662;</span>
+        <span id="tpl-label" class="tpl-label">…</span>
+      </button>
+      <div id="tpl-panel" class="tpl-panel" role="menu" hidden></div>
+    </div>
+  </div>
+  <div class="actions">
+    <select id="device" class="control" aria-label="Device"></select>
+    <button id="build-now" class="control" title="Rebuild now (Cmd/Ctrl+S) — edits also rebuild automatically">Build</button>
+    <!-- Static mode replaces the Build button with this, rather than showing a
+         disabled one: a button that cannot ever do its job is a lie. -->
+    <span id="static-note" class="static-note" hidden>
+      <span class="static-note-text">Precompiled &mdash; live builds need the local toolchain.</span>
+      <button type="button" id="static-how" class="linkish">How to run it</button>
+    </span>
+    <button id="reload-module" class="control" hidden>Reload module</button>
+
+    <span class="divider" aria-hidden="true"></span>
+
+    <!-- The payoff action. Primary in BOTH modes: static mode has no Build
+         button, and the zip is produced entirely client-side, so this is the
+         one control that means the same thing everywhere. -->
+    <button id="download" class="control primary download" title="Download a real Xcode project — .xcodeproj, app entry point, asset catalogue — that opens and builds in Xcode 16+ unmodified.">
+      <svg class="glyph" viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">
+        <path d="M8 1.75v8.5m0 0 3-3m-3 3-3-3M2.25 11.5v1.25a1.5 1.5 0 0 0 1.5 1.5h8.5a1.5 1.5 0 0 0 1.5-1.5V11.5"
+              fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+      Download
+    </button>
+    <!-- One slot, two jobs: it carries the standing "this is a real project"
+         sentence, and the post-download confirmation swaps in over it. -->
+    <span id="export-note" class="export-note" data-state="idle">Real Xcode project, not a source dump.</span>
+
+    <a class="source-link" href="https://github.com/xar/applab" target="_blank" rel="noopener noreferrer"
+       title="View source on GitHub" aria-label="View source on GitHub">
+      <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" fill="currentColor">
+        <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/>
+      </svg>
+      <span class="source-label">Source</span>
+    </a>
+  </div>
+</header>
+
+<main class="split">
+  <section class="pane editor-pane">
+    <div id="editor" class="editor"></div>
+  </section>
+
+  <section class="pane preview-pane">
+    <p id="preview-hint" class="preview-hint" hidden>
+      <span id="preview-hint-text"></span>
+      <button type="button" id="preview-hint-dismiss" class="hint-x" aria-label="Dismiss">&times;</button>
+    </p>
+    <div id="stage" class="stage">
+      <div class="phone-slot" id="phone-slot">
+      <div class="phone" id="phone">
+        <div class="bezel">
+          <div id="screen" class="screen has-notch has-home-indicator">
+            <canvas id="preview"></canvas>
+            <div id="overlays" class="overlays"></div>
+            <div class="notch"></div>
+            <div class="home-indicator"></div>
+          </div>
+        </div>
+        <div class="btn btn-power"></div>
+        <div class="btn btn-vol-up"></div>
+        <div class="btn btn-vol-dn"></div>
+        <div class="btn btn-action"></div>
+      </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="strip">
+  <div class="statusline">
+    <span id="status-dot" class="dot" data-kind="idle"></span>
+    <span id="status-text" class="status-text">starting…</span>
+    <span id="status-meta" class="status-meta"></span>
+    <span class="spacer"></span>
+    <nav class="tabs">
+      <button id="tab-problems" class="tab active">Problems</button>
+      <button id="tab-log" class="tab">Build log</button>
+    </nav>
+  </div>
+  <div class="panel">
+    <div id="problems" class="problems"></div>
+    <pre id="log" class="log" hidden></pre>
+  </div>
+</footer>
+
+<script type="module" src="/dist/main.js"></script>
+</body>
+</html>

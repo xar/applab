@@ -1,0 +1,14 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "swiftui-wasm",
+  "compatibility_date": "2026-08-01",
+  "account_id": "2e030e810bc7cb3df9cb0e0a7997d8b9",
+  // Static-asset only: there is no Swift toolchain on Workers, so the hosted
+  // build serves templates precompiled by Tools/build-static.mjs. Live
+  // compilation needs the local dev server (see README).
+  "assets": {
+    "directory": "./deploy/public",
+    "not_found_handling": "single-page-application"
+  },
+  "observability": { "enabled": true }
+}

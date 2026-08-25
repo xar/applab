@@ -58,11 +58,14 @@ wants Xcode. `make ios` deliberately unsets `TOOLCHAINS`.
 ```sh
 make smoke      # drive the wasm module headlessly through the real ABI
 make templates  # every quick-start template must compile and render
-make ios        # the export gate: shared source must still build for iOS
+make ios        # shared source must still build for iOS
+make export     # every template's exported zip must build in real Xcode
 ```
 
-`make ios` is the one that protects the entire premise. If it breaks, the
-project's stated goal is broken.
+`make ios` and `make export` are the ones that protect the entire premise. If
+either breaks, the project's stated goal is broken. The export implementation
+lives in `web/src/export.ts` and is shared by the browser and
+`Tools/verify-export.mjs`, so there is exactly one thing to keep correct.
 
 ## Layers
 

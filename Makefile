@@ -4,7 +4,7 @@ WASM       := .build/wasm32-unknown-wasip1/debug/MyApp.wasm
 PLAY       := .build/wasm32-unknown-wasip1/debug/Playground.wasm
 export TOOLCHAINS
 
-.PHONY: setup wasm run play smoke web ios templates bench clean
+.PHONY: setup wasm run play smoke web ios templates export bench static deploy clean
 
 setup:            ## install swift.org toolchain + wasm SDK
 	./Tools/setup.sh
@@ -31,8 +31,18 @@ web: play         ## build wasm, then start the browser playground
 templates:        ## gate: every quick-start template must compile and render
 	./Tools/verify-all-templates.sh
 
+static:           ## precompile every template and assemble the hosted bundle
+	npm run build
+	node Tools/build-static.mjs
+
+deploy: static    ## publish the static playground to Cloudflare Workers
+	npx wrangler deploy
+
+export:           ## gate: every template's exported zip must build in Xcode
+	node Tools/verify-export.mjs
+
 bench:            ## A3: warm incremental time vs component count
 	./Tools/bench-scale.sh 0 50 200 500
 
 clean:
-	rm -rf .build Sources/SwiftUI/Components/Generated
+	rm -rf .build Sources/SwiftUI/Components/Generated deploy/public/wasm deploy/public/dist

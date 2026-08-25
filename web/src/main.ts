@@ -7,7 +7,11 @@ import { OverlayLayer } from './overlays.js';
 import { WasmApp } from './runtime.js';
 import { measureStats } from './runtime.js';
 import { mockDisplayList } from './mock.js';
-import { TemplatePicker, loadSession, saveSession, type Template } from './templates.js';
+import {
+  TemplatePicker, loadSession, saveSession, detectBackend, staticWasmUrl,
+  type BackendMode, type Template,
+} from './templates.js';
+import { exportProject, sanitizeProductName } from './export.js';
 import type { BuildResult, Diagnostic, DisplayList } from './types.js';
 
 // `safe` is the real portrait safe-area inset of each device, in logical
@@ -54,6 +58,13 @@ const deviceSel = $<HTMLSelectElement>('#device');
 const tplButton = $<HTMLButtonElement>('#tpl-button');
 const tplLabel = $<HTMLSpanElement>('#tpl-label');
 const tplPanel = $<HTMLDivElement>('#tpl-panel');
+const staticNote = $<HTMLSpanElement>('#static-note');
+const staticHow = $<HTMLButtonElement>('#static-how');
+const previewHint = $<HTMLParagraphElement>('#preview-hint');
+const previewHintText = $<HTMLSpanElement>('#preview-hint-text');
+const previewHintDismiss = $<HTMLButtonElement>('#preview-hint-dismiss');
+const downloadBtn = $<HTMLButtonElement>('#download');
+const exportNote = $<HTMLSpanElement>('#export-note');
 const tabProblems = $<HTMLButtonElement>('#tab-problems');
 const tabLog = $<HTMLButtonElement>('#tab-log');
 
@@ -62,6 +73,7 @@ const ctx = canvas.getContext('2d')!;
 // --- state -----------------------------------------------------------------
 
 let device: DeviceId = '16';
+let mode: BackendMode = 'live';
 let app: WasmApp | null = null;
 let lastGoodWasmUrl: string | null = null;
 let lastList: DisplayList | null = null;
@@ -76,6 +88,13 @@ let currentTemplate: Template | null = null;
 let pristineSource = '';
 let picker: TemplatePicker;
 
+// Static mode: compiled modules keyed by template id. Caching the compiled
+// WebAssembly.Module (not the instance) is what makes coming back to a
+// template instant -- no 3.6MB refetch, no recompile -- while still handing
+// the user a fresh instance with fresh @State.
+const moduleCache = new Map<string, WebAssembly.Module>();
+let loadSeq = 0;
+
 function isDirty(): boolean {
   return editor !== undefined && editor.getSource() !== pristineSource;
 }
@@ -84,6 +103,8 @@ function persistSession(): void {
   saveSession({
     templateId: currentTemplate?.id ?? null,
     pristine: pristineSource,
+    // Static mode's buffer can never differ from pristine, so this stores the
+    // template source verbatim -- which is exactly what should come back.
     buffer: editor.getSource(),
   });
 }
@@ -101,6 +122,7 @@ function loadTemplate(t: Template): void {
   adoptSource(t.source, t);
   window.clearTimeout(debounce);
   setStatus('busy', `loading ${t.name}…`);
+  if (mode === 'static') { void loadPrebuilt(t); return; }
   void build();
 }
 
@@ -387,10 +409,201 @@ reloadBtn.addEventListener('click', async () => {
   if (await loadWasm(lastGoodWasmUrl)) setStatus('ok', 'module reloaded');
 });
 
+// --- static mode -----------------------------------------------------------
+//
+// No compiler behind the page: every template was compiled ahead of time by
+// Tools/build-static.mjs and is served as a finished module. Loading one is a
+// download plus an instantiate, and from there it joins the EXACT same runtime
+// path as a live build -- painter, overlays, safe area, events, su_tick are
+// none of them aware which mode they are in.
+
+const HINT_KEY = 'swift-ui-wasm.hint.v1';
+
+function mb(bytes: number | undefined): string {
+  return bytes ? `${(bytes / 1e6).toFixed(1)} MB` : '';
+}
+
+/** Streams the module so a 3.6MB download reports progress instead of hanging. */
+async function fetchModule(url: string, expected: number | undefined): Promise<WebAssembly.Module> {
+  // Deliberately NOT no-store: on a static host the whole point is that the
+  // browser's HTTP cache keeps the module across reloads.
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
+  const total = Number(res.headers.get('content-length')) || expected || 0;
+  if (!res.body) return WebAssembly.compile(await res.arrayBuffer());
+
+  const reader = res.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let got = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    chunks.push(value);
+    got += value.length;
+    statusMeta.textContent = total
+      ? `${(got / 1e6).toFixed(1)} / ${(total / 1e6).toFixed(1)} MB`
+      : `${(got / 1e6).toFixed(1)} MB`;
+  }
+  const bytes = new Uint8Array(got);
+  let off = 0;
+  for (const c of chunks) { bytes.set(c, off); off += c.length; }
+  return WebAssembly.compile(bytes);
+}
+
+async function loadPrebuilt(t: Template): Promise<void> {
+  const seq = ++loadSeq;                 // a fast second pick wins
+  const url = staticWasmUrl(t);
+  const cached = moduleCache.get(t.id);
+  const started = performance.now();
+
+  setStatus('busy', cached ? `starting ${t.name}…` : `downloading ${t.name}…`, cached ? 'cached' : mb(t.bytes));
+
+  try {
+    const module = cached ?? await fetchModule(url, t.bytes);
+    if (seq !== loadSeq) return;
+    moduleCache.set(t.id, module);
+
+    overlays.clear();
+    app = await WasmApp.instantiate(module, onTrap);
+    if (seq !== loadSeq) return;
+    lastGoodWasmUrl = url;
+    reloadBtn.hidden = false;
+    renderAndPaint();
+
+    const ms = Math.round(performance.now() - started);
+    setStatus('ok', `${t.name} running`, cached ? `from cache · ${ms} ms` : `${mb(t.bytes)} precompiled · ${ms} ms`);
+  } catch (e) {
+    if (seq !== loadSeq) return;
+    console.error('[static] failed to load prebuilt module:', e);
+    setStatus('error', `could not load ${t.name}`, String(e));
+    logEl.textContent = `GET ${url}\n${String(e)}`;
+    selectTab('log');
+  }
+}
+
+/** The honest replacement for the build log in a mode that never builds. */
+function staticExplainer(): void {
+  problemsEl.innerHTML = '';
+  const box = document.createElement('div');
+  box.className = 'static-explain';
+  box.innerHTML =
+    '<p><strong>This build cannot compile Swift.</strong> It is a static site: ' +
+    'all templates were compiled to WebAssembly ahead of time, so the preview is ' +
+    'real and fully interactive, but the editor is read-only.</p>' +
+    '<p>To edit the Swift and watch it rebuild, run the playground locally — ' +
+    'that needs the swift.org toolchain, which is what <code>make setup</code> installs:</p>' +
+    '<pre class="static-cmd">git clone the repo\nmake setup\nnpm run dev   # then open http://localhost:5173</pre>' +
+    '<p class="static-foot">See the README for the full setup. Xcode\u2019s bundled Swift ' +
+    'cannot target wasm; the swift.org toolchain can.</p>';
+  problemsEl.appendChild(box);
+}
+
+function enterStaticMode(): void {
+  // The Build button does not exist here -- not disabled, not hidden-but-focusable.
+  buildBtn.remove();
+  staticNote.hidden = false;
+  staticHow.addEventListener('click', () => { selectTab('problems'); staticExplainer(); });
+
+  document.body.classList.add('static-mode');
+  tabProblems.textContent = 'About';
+  tabLog.textContent = 'Log';
+  staticExplainer();
+  logEl.textContent =
+    'Static build. Modules were precompiled by Tools/build-static.mjs (swift build -c release, ' +
+    'then wasm-opt -Os). There is no compiler in the browser.';
+
+  // First-run hint: one line, near the preview, dismissible for good.
+  let dismissed = false;
+  try { dismissed = localStorage.getItem(HINT_KEY) === 'dismissed'; } catch { /* private mode */ }
+  if (!dismissed) {
+    previewHintText.textContent =
+      'That phone is running real SwiftUI — the Swift on the left, compiled to WebAssembly. Tap, drag and scroll it.';
+    previewHint.hidden = false;
+    previewHintDismiss.addEventListener('click', () => {
+      previewHint.hidden = true;
+      try { localStorage.setItem(HINT_KEY, 'dismissed'); } catch { /* ignore */ }
+    });
+  }
+}
+
+// --- Xcode export ----------------------------------------------------------
+//
+// Identical in both modes, and server-free in both: exportProject() builds the
+// zip bytes in the page. Static mode's buffer is read-only, so it exports the
+// template verbatim; live mode exports whatever is in the buffer RIGHT NOW,
+// which is the entire promise of the button.
+
+const EXPORT_IDLE_NOTE = 'Real Xcode project, not a source dump.';
+let exportNoteTimer: number | undefined;
+
+function setExportNote(state: 'idle' | 'done' | 'error', text: string, holdMs = 0): void {
+  window.clearTimeout(exportNoteTimer);
+  exportNote.dataset.state = state;
+  exportNote.textContent = text;
+  if (holdMs) {
+    exportNoteTimer = window.setTimeout(
+      () => setExportNote('idle', EXPORT_IDLE_NOTE),
+      holdMs,
+    );
+  }
+}
+
+/**
+ * Entry count straight out of the zip's end-of-central-directory record, so
+ * the confirmation counts what is actually in the file the user just got
+ * rather than a number kept in sync by hand.
+ */
+function zipEntryCount(bytes: Uint8Array): number {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  // Store-only, no archive comment: the EOCD is the last 22 bytes. Scan a
+  // little anyway so a future comment or padding cannot silently mislead.
+  for (let at = bytes.length - 22; at >= 0 && at > bytes.length - 512; at--) {
+    if (view.getUint32(at, true) === 0x06054b50) return view.getUint16(at + 10, true);
+  }
+  return 0;
+}
+
+/** The Xcode product name, and therefore the folder and zip name. */
+function exportName(): string {
+  return sanitizeProductName(currentTemplate?.name ?? 'MyApp');
+}
+
+function downloadZip(): void {
+  const product = exportName();
+  let bytes: Uint8Array;
+  try {
+    bytes = exportProject({ productName: product, source: editor.getSource() });
+  } catch (e) {
+    console.error('[export] failed to build the zip:', e);
+    setExportNote('error', `export failed — ${String(e)}`, 8000);
+    return;
+  }
+
+  const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: 'application/zip' }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `${product}.zip`;
+  // Not appended to the DOM: a detached anchor still activates, and this way a
+  // stray element can never survive a failure between here and revoke().
+  a.click();
+  // Revoking synchronously can race the download in some engines; a task turn
+  // is enough for every browser to have taken the blob.
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+
+  const files = zipEntryCount(bytes);
+  setExportNote('done', `${product}.zip · ${files} files · opens in Xcode 16+`, 12_000);
+}
+
+downloadBtn.addEventListener('click', downloadZip);
+
 // --- build loop ------------------------------------------------------------
 
 async function build(): Promise<void> {
   if (MOCK) return;
+  // Belt and braces: static mode never reaches here (no Build button, no
+  // Cmd-S, read-only buffer), and if it somehow did, POSTing /api/build to a
+  // file host would fail with a misleading "dev server unreachable".
+  if (mode === 'static') return;
   if (building) return;                 // the server coalesces; don't pile up
   building = true;
   buildBtn.disabled = true;
@@ -435,6 +648,7 @@ async function build(): Promise<void> {
 }
 
 function scheduleBuild(): void {
+  if (mode === 'static') { persistSession(); picker.renderLabel(); return; }
   window.clearTimeout(debounce);
   debounce = window.setTimeout(build, 500);
   setStatus('idle', 'edited');
@@ -449,10 +663,24 @@ buildBtn.addEventListener('click', () => { window.clearTimeout(debounce); void b
 // --- boot ------------------------------------------------------------------
 
 async function boot(): Promise<void> {
+  // Probe FIRST: everything below branches on the answer, and it is one
+  // request that both backends answer in a few milliseconds. `mock` skips it
+  // -- the mock painter talks to neither backend.
+  if (!MOCK) {
+    try {
+      mode = await detectBackend();
+    } catch {
+      mode = 'live';   // unreachable in practice; detectBackend swallows.
+    }
+    console.log(`[boot] backend: ${mode}`);
+  }
+
   editor = createEditor($('#editor'), {
     onChange: scheduleBuild,
     onSave: () => { window.clearTimeout(debounce); void build(); },
+    readOnly: mode === 'static',
   });
+  if (mode === 'static') enterStaticMode();
 
   deviceSel.innerHTML = DEVICES
     .map((d) => `<option value="${d.id}"${d.id === device ? ' selected' : ''}>${d.name} · ${d.w}×${d.h}</option>`)
@@ -470,6 +698,8 @@ async function boot(): Promise<void> {
 
   await seedEditor();
   picker.renderLabel();
+
+  if (mode === 'static') return;   // seedEditor already loaded the module
 
   if (MOCK) {
     document.body.classList.add('mock');
@@ -492,10 +722,26 @@ async function boot(): Promise<void> {
 //   3. otherwise whatever is on disk, which is the pre-template behaviour.
 async function seedEditor(): Promise<void> {
   let templates: Template[] = [];
+  let scanError: unknown = null;
   try {
     templates = await picker.preload();
   } catch (e) {
+    scanError = e;
     console.warn('[templates] scan failed:', e);
+  }
+
+  // Static mode: the buffer is read-only, so "restore the buffer verbatim" has
+  // no meaning. Restore the CHOICE of template instead and load its module.
+  if (mode === 'static') {
+    const wanted = loadSession()?.templateId ?? null;
+    const t = templates.find((x) => x.id === wanted) ?? templates[0] ?? null;
+    if (!t) {
+      setStatus('error', 'no templates', scanError ? String(scanError) : 'templates.json listed nothing');
+      return;
+    }
+    adoptSource(t.source, t);
+    await loadPrebuilt(t);
+    return;
   }
 
   const session = loadSession();

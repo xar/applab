@@ -33,15 +33,26 @@ export interface EditorHandle {
 
 export function createEditor(
   parent: HTMLElement,
-  opts: { onChange: () => void; onSave: () => void },
+  opts: { onChange: () => void; onSave: () => void; readOnly?: boolean },
 ): EditorHandle {
   const lintCompartment = new Compartment();
+
+  // Static mode has no compiler behind it, so the buffer is genuinely
+  // read-only -- enforced by CodeMirror, not by a CSS trick that a keystroke
+  // or a paste would walk straight through. `EditorState.readOnly` rejects
+  // user-originated changes; `EditorView.editable` also removes the caret and
+  // takes the content out of the tab order, so it reads as a document rather
+  // than an editor that silently swallows typing. Programmatic dispatches
+  // (setSource) are unaffected by either, which is what loads a template.
+  const readOnly = opts.readOnly === true;
 
   const view = new EditorView({
     parent,
     state: EditorState.create({
       doc: '',
       extensions: [
+        EditorState.readOnly.of(readOnly),
+        EditorView.editable.of(!readOnly),
         lineNumbers(),
         highlightActiveLine(),
         highlightActiveLineGutter(),
@@ -56,7 +67,7 @@ export function createEditor(
         StreamLanguage.define(swift),
         oneDark,
         theme,
-        keymap.of([
+        keymap.of(readOnly ? [] : [
           {
             key: 'Mod-s',
             preventDefault: true,

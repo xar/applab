@@ -90,6 +90,70 @@ html, body {
 .control.primary:hover:not(:disabled) { filter: brightness(1.08); }
 select.control { padding-right: 8px; }
 
+.control .glyph { margin-right: 5px; vertical-align: -2px; }
+.control.download { display: inline-flex; align-items: center; }
+
+/* A hairline that groups [device · Build · Reload] -- the live-loop controls --
+   apart from Download, which is the thing you leave with. */
+.actions .divider {
+  width: 1px;
+  height: 18px;
+  background: var(--line);
+  margin: 0 3px;
+  flex: none;
+}
+
+/* Standing explainer that becomes the post-download confirmation. One element,
+   so a successful export never ADDS a row -- it replaces a sentence. */
+.export-note {
+  font-size: 11px;
+  color: var(--fg-faint);
+  white-space: nowrap;
+  max-width: 46ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: color .15s ease;
+}
+.export-note[data-state="done"] { color: var(--ok); font-family: var(--mono); font-size: 10.5px; }
+.export-note[data-state="error"] { color: var(--err); }
+/* The standing sentence is a nicety; the confirmation is not. Below this width
+   only the confirmation earns the space. */
+@media (max-width: 1180px) {
+  .export-note[data-state="idle"] { display: none; }
+}
+
+/* Nothing in the right-hand group may be squeezed: a half-width Download
+   button is worse than a narrower brand. The template chip already truncates. */
+.actions > * { flex: none; }
+.actions .static-note { min-width: 0; }
+/* Static mode carries a whole extra sentence in the bar, so it runs out of
+   room sooner than the live one and sheds prose earlier. */
+@media (max-width: 1360px) {
+  /* The link still says everything the sentence does, in a fifth of the room. */
+  .static-note .static-note-text { display: none; }
+  body.static-mode .export-note[data-state="idle"] { display: none; }
+}
+
+/* Incidental by construction: icon-first, muted, last in the bar, and it is a
+   link rather than a control so it never reads as an action on the project. */
+.source-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--fg-faint);
+  text-decoration: none;
+  padding: 4px 6px;
+  border-radius: 6px;
+  margin-left: 2px;
+  font-size: 11.5px;
+  transition: color .12s ease, background .12s ease;
+}
+.source-link:hover { color: var(--fg-dim); background: #161a23; }
+.source-link .source-label { letter-spacing: -0.005em; }
+@media (max-width: 1024px) {
+  .source-link .source-label { display: none; }
+}
+
 /* --------------------------------------------------------- template picker */
 
 .tpl-picker { position: relative; display: flex; min-width: 0; }
@@ -472,3 +536,113 @@ body.mock .bezel {
   .split { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; }
   .editor-pane { border-right: none; border-bottom: 1px solid var(--line); }
 }
+
+/* ------------------------------------------------------------ static mode */
+
+/* Shown in place of the Build button when the page is served from the
+   precompiled bundle. It states the limitation rather than presenting a
+   control that could never work. */
+.static-note {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  color: var(--fg-dim);
+  padding: 0 2px;
+  white-space: nowrap;
+}
+.static-note[hidden] { display: none; }
+
+.linkish {
+  appearance: none;
+  font: inherit;
+  font-size: inherit;
+  color: var(--accent);
+  background: none;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.linkish:hover { filter: brightness(1.2); }
+
+/* The read-only buffer keeps full syntax highlighting; only the caret and the
+   active-line wash go, so it reads as a document. CodeMirror's own
+   `editable: false` does the enforcing -- this is presentation only. */
+body.static-mode .cm-editor .cm-activeLine,
+body.static-mode .cm-editor .cm-activeLineGutter { background: transparent; }
+body.static-mode .cm-editor .cm-content { caret-color: transparent; }
+body.static-mode .editor-pane { background: #070910; }
+
+.static-explain {
+  padding: 12px 16px 16px;
+  max-width: 78ch;
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--fg-dim);
+}
+.static-explain p { margin: 0 0 9px; }
+.static-explain strong { color: var(--fg); font-weight: 600; }
+.static-explain code {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  color: var(--fg);
+  background: #ffffff0d;
+  border-radius: 4px;
+  padding: 1px 5px;
+}
+.static-cmd {
+  margin: 0 0 9px;
+  padding: 9px 12px;
+  background: var(--bg-sink);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font-family: var(--mono);
+  font-size: 11.5px;
+  line-height: 1.6;
+  color: var(--fg);
+  white-space: pre;
+  overflow-x: auto;
+  user-select: text;
+}
+.static-foot { color: var(--fg-faint); font-size: 11.5px; }
+
+/* First-run hint: one line, floated over the top of the preview pane, gone
+   for good once dismissed. Not a tour. */
+.preview-hint {
+  position: absolute;
+  top: 10px;
+  left: 14px;
+  right: 14px;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  padding: 7px 8px 7px 12px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: #12161ecc;
+  backdrop-filter: blur(8px);
+  color: var(--fg-dim);
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+.preview-hint[hidden] { display: none; }
+.preview-hint span { flex: 1 1 auto; min-width: 0; }
+
+.hint-x {
+  appearance: none;
+  flex: none;
+  font: inherit;
+  font-size: 15px;
+  line-height: 1;
+  color: var(--fg-faint);
+  background: none;
+  border: none;
+  border-radius: 5px;
+  padding: 2px 6px;
+  cursor: pointer;
+}
+.hint-x:hover { color: var(--fg); background: #ffffff10; }

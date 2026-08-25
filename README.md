@@ -130,6 +130,27 @@ Tools/verify-template.sh Templates/Counter.swift
   pointer position for wheel events.
 - Rebuilds currently ship the whole unoptimized wasm binary.
 
+## Export
+
+Download gives you a real Xcode project, not a source dump: Xcode 16
+file-system-synchronized folder groups, a static `project.pbxproj` with three
+substitutions, and your Swift copied verbatim. `import SwiftUI` resolves to
+Apple's SwiftUI there and to the shim in the browser -- that is the whole
+premise, so nothing is rewritten on the way out.
+
+`make export` runs every template through the same code the browser uses,
+unzips each with the system `unzip`, and builds it with `xcodebuild`. All 8
+currently pass. Without that gate you ship zips that don't open, which fails the
+one stated goal.
+
+## Deploying
+
+`make deploy` publishes a static playground to Cloudflare Workers with every
+template precompiled ahead of time -- fully interactive, but it cannot compile
+your own edits, because Workers has no Swift toolchain. Cloudflare Containers
+*can* run one; [docs/DEPLOY.md](docs/DEPLOY.md) has both options with real
+limits and costs.
+
 ## Docs
 
 - [docs/ADDING-A-COMPONENT.md](docs/ADDING-A-COMPONENT.md)
